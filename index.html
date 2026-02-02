@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Aviator Game Clone (Demo)</title>
+
+<style>
+body {
+  background: radial-gradient(circle at top, #1b2735, #05080f);
+  font-family: "Segoe UI", sans-serif;
+  color: white;
+  height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.casino-app {
+  width: 400px;
+  background: #0e1621;
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 0 40px rgba(0,255,200,0.25);
+}
+
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.logo {
+  font-weight: bold;
+  letter-spacing: 3px;
+}
+
+.demo {
+  background: #00ffc8;
+  color: black;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+}
+
+.game-screen {
+  position: relative;
+  height: 220px;
+  margin: 15px 0;
+  background: linear-gradient(to top, #05080f, #111c2d);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+canvas { background: transparent; }
+
+#multiplier {
+  position: absolute;
+  top: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 36px;
+  font-weight: bold;
+  color: #00ffcc;
+  text-shadow: 0 0 15px #00ffcc;
+}
+
+#plane {
+  position: absolute;
+  font-size: 26px;
+  pointer-events: none;
+}
+
+.wallet {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.wallet input {
+  width: 120px;
+  padding: 8px;
+  border-radius: 8px;
+  border: none;
+  font-weight: bold;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+}
+
+button {
+  flex: 1;
+  padding: 14px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: bold;
+  border: none;
+  cursor: pointer;
+}
+
+.start {
+  background: linear-gradient(135deg, #00ffc8, #00bfa5);
+  color: black;
+}
+
+.cashout {
+  background: linear-gradient(135deg, #ff4d4d, #ff1a1a);
+  color: white;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#status {
+  text-align: center;
+  margin-top: 8px;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+/* -------- BET HISTORY -------- */
+.history {
+  margin-top: 12px;
+  background: #0b1220;
+  border-radius: 10px;
+  padding: 8px;
+}
+
+.history h3 {
+  font-size: 13px;
+  margin-bottom: 6px;
+  opacity: 0.8;
+}
+
+.history-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.history-item {
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.win { background: #00c896; color: black; }
+.crash { background: #ff4d4d; }
+</style>
+</head>
+
+<body>
+
+<div class="casino-app">
+
+  <div class="top-bar">
+    <span class="logo">AVIATOR</span>
+    <span class="demo">DEMO</span>
+  </div>
+
+  <div class="game-screen">
+    <canvas id="graph" width="360" height="220"></canvas>
+    <div id="multiplier">1.00x</div>
+    <div id="plane">✈️</div>
+  </div>
+
+  <div class="wallet">
+    <div>Balance: <span id="balance">1000</span> pts</div>
+    <input type="number" id="betAmount" placeholder="Bet" min="1">
+  </div>
+
+  <div class="controls">
+    <button id="startBtn" class="start">BET</button>
+    <button id="cashoutBtn" class="cashout" disabled>CASH OUT</button>
+  </div>
+
+  <p id="status">Waiting for next round…</p>
+
+  <div class="history">
+    <h3>Bet History</h3>
+    <div class="history-list" id="historyList"></div>
+  </div>
+
+</div>
+
+<script>
+/* -------- AUDIO -------- */
+const takeoffSound = new Audio("mixkit-game-level-completed-2059.wav");
+const cashoutSound = new Audio("mixkit-game-bonus-reached-2065.wav");
+const crashSound = new Audio("mixkit-video-game-bomb-alert-2803.wav");
+
+/* -------- CANVAS -------- */
+const canvas = document.getElementById("graph");
+const ctx = canvas.getContext("2d");
+
+/* -------- STATE -------- */
+let multiplier = 1;
+let crashPoint;
+let interval;
+let time = 0;
+let points = [];
+let balance = 1000;
+let bet = 0;
+let cashedOut = false;
+
+/* -------- ELEMENTS -------- */
+const multiplierEl = document.getElementById("multiplier");
+const plane = document.getElementById("plane");
+const statusEl = document.getElementById("status");
+const startBtn = document.getElementById("startBtn");
+const cashoutBtn = document.getElementById("cashoutBtn");
+const balanceEl = document.getElementById("balance");
+const betInput = document.getElementById("betAmount");
+const historyList = document.getElementById("historyList");
+
+/* -------- EVENTS -------- */
+startBtn.onclick = startGame;
+cashoutBtn.onclick = cashOut;
+
+/* -------- GAME LOGIC -------- */
+function startGame() {
+  bet = parseInt(betInput.value);
+  if (!bet || bet <= 0 || bet > balance) return alert("Invalid bet");
+
+  takeoffSound.play();
+
+  balance -= bet;
+  updateBalance();
+  resetGame();
+
+  cashedOut = false;
+  crashPoint = (Math.random() * 5 + 1.2).toFixed(2);
+
+  statusEl.innerText = "Flying...";
+  startBtn.disabled = true;
+  cashoutBtn.disabled = false;
+  betInput.disabled = true;
+
+  interval = setInterval(updateGame, 50);
+}
+
+function updateGame() {
+  time += 0.05;
+  multiplier = Math.exp(time / 3);
+
+  if (multiplier >= crashPoint) {
+    crash();
+    return;
+  }
+
+  drawGraph(multiplier);
+  multiplierEl.innerText = multiplier.toFixed(2) + "x";
+}
+
+function cashOut() {
+  if (cashedOut) return;
+  cashedOut = true;
+
+  cashoutSound.play();
+  clearInterval(interval);
+
+  const win = Math.floor(bet * multiplier);
+  balance += win;
+  updateBalance();
+
+  addHistory(multiplier.toFixed(2), true);
+  statusEl.innerText = `✅ Cashed out at ${multiplier.toFixed(2)}x`;
+  endRound();
+}
+
+function crash() {
+  clearInterval(interval);
+  crashSound.play();
+
+  plane.innerText = "💥";
+  multiplierEl.style.color = "red";
+  multiplierEl.style.textShadow = "0 0 15px red";
+
+  addHistory(multiplier.toFixed(2), false);
+  statusEl.innerText = `💥 Crashed at ${multiplier.toFixed(2)}x`;
+  endRound();
+}
+
+/* -------- GRAPH -------- */
+function drawGraph(value) {
+  const x = time * 40;
+  const y = canvas.height - value * 25;
+
+  points.push({ x, y });
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.beginPath();
+  ctx.strokeStyle = "#00ffcc";
+  ctx.lineWidth = 2;
+
+  points.forEach((p, i) => {
+    if (i === 0) ctx.moveTo(p.x, p.y);
+    else ctx.lineTo(p.x, p.y);
+  });
+
+  ctx.stroke();
+  plane.style.left = `${x + 10}px`;
+  plane.style.top = `${y - 10}px`;
+}
+
+/* -------- HELPERS -------- */
+function resetGame() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  points = [];
+  time = 0;
+  multiplier = 1;
+  plane.innerText = "✈️";
+  plane.style.left = "10px";
+  plane.style.top = "180px";
+  multiplierEl.style.color = "#00ffcc";
+  multiplierEl.style.textShadow = "0 0 15px #00ffcc";
+}
+
+function endRound() {
+  startBtn.disabled = false;
+  cashoutBtn.disabled = true;
+  betInput.disabled = false;
+}
+
+function updateBalance() {
+  balanceEl.innerText = balance;
+}
+
+function addHistory(value, win) {
+  const item = document.createElement("div");
+  item.className = "history-item " + (win ? "win" : "crash");
+  item.innerText = value + "x";
+
+  historyList.prepend(item);
+  if (historyList.children.length > 8) {
+    historyList.removeChild(historyList.lastChild);
+  }
+}
+</script>
+
+</body>
+</html>
+
+
+
